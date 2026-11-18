@@ -12,8 +12,13 @@ def _names(d):
     return fs
 
 
-def prep(in_dir: str, out: str, fill: float):
+def prep(in_dir: str, out: str, spec):
+    """Background removal and framing; the framing (prep.fill in the model's config) is the one the model expects."""
     from PIL import Image
+    from omegaconf import OmegaConf
+    from .generator import REPO
+    fill = float(OmegaConf.load(os.path.join(REPO, spec.config_rel)).prep.fill)
+    print(f"[prep] model {spec.name}: object fraction {fill}", flush=True)
     from voxelgen.interfaces.trellis2 import background_remover
     rembg = background_remover()
     os.makedirs(f"{out}/prep", exist_ok=True)
@@ -38,13 +43,12 @@ def prep(in_dir: str, out: str, fill: float):
               flush=True)
 
 
-def voxel(out: str, spec_name: str, step, seed: int, batch: int):
+def voxel(out: str, spec, seed: int, batch: int):
     import torch
     from voxelgen.train.dataset import load_rgba_image
-    from .generator import VoxelGenerator, get_spec
-    spec = get_spec(spec_name, step)
+    from .generator import VoxelGenerator
     gen = VoxelGenerator(spec, torch.device("cuda"))
-    print(f"[voxel] spec={spec_name} checkpoint={spec.ckpt_file()} weights={spec.weights} sampling={gen.sampling_kwargs} seed={seed}",
+    print(f"[voxel] model={spec.name} checkpoint={spec.ckpt_file()} weights={spec.weights} sampling={gen.sampling_kwargs} seed={seed}",
           flush=True)
     os.makedirs(f"{out}/voxels", exist_ok=True)
     R = gen.native_res

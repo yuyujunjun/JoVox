@@ -11,6 +11,7 @@ model:
   global_infer_root_end: [0.8]
   num_levels: 2
 sampling: {steps: 72, cfg_strength: 1.5, temperature: 0.0}
+prep: {fill: 0.72}
 dataset:
   root: ${oc.env:PROJECT_DATA,./data}/TRELLIS-500K-blender
   splits: {train: '${oc.env:PROJECT_DATA,./data}/TRELLIS-500K-blender/splits/train.csv',

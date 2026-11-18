@@ -38,6 +38,14 @@ SPECS = {
 }
 
 
+def spec_from_dir(model_dir: str) -> VoxelGenSpec:
+    """A downloaded model folder: model.safetensors and the config.yaml that goes with it."""
+    d = os.path.abspath(model_dir)
+    for f in ("model.safetensors", "config.yaml"):
+        assert os.path.isfile(os.path.join(d, f)), f"{model_dir} has no {f}"
+    return VoxelGenSpec(name=os.path.basename(d), config_rel=os.path.join(d, "config.yaml"), ckpt_rel=d)
+
+
 def get_spec(name: str, step=None) -> VoxelGenSpec:
     assert name in SPECS, f"unknown spec {name}; choose from {sorted(SPECS)}"
     spec = SPECS[name]

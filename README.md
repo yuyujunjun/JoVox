@@ -20,6 +20,9 @@
 This repository releases the image-conditioned **64³** generator with its training, sampling and evaluation code.
 An image-to-mesh script turns the generated structure into a mesh with the second stage of [TRELLIS.2](https://github.com/microsoft/TRELLIS.2).
 
+**Update (Nov 2026)**: we release JoVox-64-Robust, an update for input images in which the object appears at different sizes,
+and recommend it for your own images. See the [model page](https://huggingface.co/xiangjuntang/JoVox-64) to download it.
+
 
 ## ✨ Features
 
@@ -90,7 +93,7 @@ Three steps: background removal, structure generation, and meshing with the seco
 
 Download it together with the models that the code uses:
 ```sh
-hf download xiangjuntang/JoVox-64 model.safetensors --local-dir checkpoints/voxelgen64
+hf download xiangjuntang/JoVox-64 model.safetensors config.yaml --local-dir checkpoints/voxelgen64
 hf download facebook/dinov3-vitl16-pretrain-lvd1689m        # gated: accept the license on its page first
 hf download microsoft/TRELLIS.2-4B --revision af44b45f2e35a493886929c6d786e563ec68364d
 hf download briaai/RMBG-2.0                                 # gated: accept the license on its page first
@@ -111,31 +114,30 @@ can use copies downloaded elsewhere.
 so instead of running the `prep` stage, copy them into `prep/`:
 ```sh
 mkdir -p outputs/examples/prep && cp assets/examples/*.png outputs/examples/prep/
-python scripts/img2mesh.py --stage voxel --out outputs/examples --seed 0
+python scripts/img2mesh.py --stage voxel --model checkpoints/voxelgen64 --out outputs/examples --seed 0
 python scripts/img2mesh.py --stage mesh  --out outputs/examples --seed 0
 ```
 The meshes are written to `outputs/examples/mesh/`.
 
 ### 2. Image to Mesh
-Run the three stages on a folder of images:
+Run the three stages on a folder of images. `<model>` is the folder of a downloaded model, such as `checkpoints/voxelgen64`:
 ```sh
-python scripts/img2mesh.py --stage prep  --in_dir <images> --out <out>
-python scripts/img2mesh.py --stage voxel --out <out> --seed 0
+python scripts/img2mesh.py --stage prep  --model <model> --in_dir <images> --out <out>
+python scripts/img2mesh.py --stage voxel --model <model> --out <out> --seed 0
 python scripts/img2mesh.py --stage mesh  --out <out> --seed 0
 ```
-The results are in `<out>/prep/` (centered images), `<out>/voxels/` (structures) and `<out>/mesh/` (one `.ply` per image).
+The results are in `<out>/prep/` (prepared images), `<out>/voxels/` (structures) and `<out>/mesh/` (one `.ply` per image).
 ```sh
 Usage: scripts/img2mesh.py --stage STAGE --out OUT [OPTIONS]
 Options:
-    --stage           prep: remove the background and center the object
+    --stage           prep: remove the background and frame the object as the model expects
                       voxel: generate the 64³ structure
                       mesh: turn the structure into a mesh with the second stage of TRELLIS.2
     --out             Output folder. Each stage reads the results of the previous one from it
+    --model           prep, voxel: folder of a downloaded model (model.safetensors and config.yaml)
     --in_dir          prep: folder of input images (.png, .jpg, .jpeg, .webp)
-    --fill            prep: fraction of the image covered by the longest side of the object (default 0.72)
     --seed            voxel, mesh: random seed (default 0)
-    --spec            voxel: voxelgen64 (the released model, default) or voxelgen64_trained (your checkpoint)
-    --step            voxel: checkpoint step, only with voxelgen64_trained
+    --spec, --step    prep, voxel: voxelgen64_trained and its step, to use a checkpoint of your own training instead of --model
     --batch           voxel: images per sampling call (default 1)
 ```
 
@@ -279,12 +281,12 @@ Options:
 Checkpoints are saved to `exps/checkpoints/voxelgen/voxel_fm_64/<step>/`, and training resumes from the latest one.
 
 ### 3. Using Your Checkpoint
-The commands above use the released model (`voxelgen64`). To use a checkpoint of your own training instead,
+The commands above use a released model. To use a checkpoint of your own training instead,
 name it `voxelgen64_trained` and give its step:
 ```sh
-python scripts/img2mesh.py --stage voxel --out <out> --spec voxelgen64_trained --step 328400          # Image to Mesh
-python scripts/generate.py --spec voxelgen64_trained --step 328400 --dataset toys4k                   # Evaluation, step 3
-python scripts/evaluate.py --dataset toys4k --method voxelgen64_trained --step 328400 --compute_gt_dino # Evaluation, step 4
+python scripts/img2mesh.py --stage voxel --out <out> --spec voxelgen64_trained --step <step>          # Image to Mesh (in place of --model, also for prep)
+python scripts/generate.py --spec voxelgen64_trained --step <step> --dataset toys4k                   # Evaluation, step 3
+python scripts/evaluate.py --dataset toys4k --method voxelgen64_trained --step <step> --compute_gt_dino # Evaluation, step 4
 ```
 
 

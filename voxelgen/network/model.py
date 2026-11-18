@@ -25,6 +25,27 @@ class ImageEncoder(DinoV3FeatureExtractor):
         return self.extract_features(image)
 
 
+def crop_to_alpha_square(image: torch.Tensor, mask: torch.Tensor, thr: float):
+    """[B,C,H,W] image and [B,1,H,W] alpha (0-1) -> same shapes: each sample is cropped to the square around the box of
+    pixels with alpha > thr (center = box center, side = longest box side, as in TRELLIS.2 preprocess_image) and
+    resampled bilinearly back to H x W; outside the image is 0 (transparent black)."""
+    B, _, H, W = image.shape
+    theta = torch.zeros(B, 2, 3, dtype=torch.float32, device=image.device)
+    for b in range(B):
+        ys, xs = torch.nonzero(mask[b, 0] > thr, as_tuple=True)
+        assert len(xs) > 0, f"condition image {b} has no pixel with alpha > {thr:g}; cannot crop to the object"
+        x0, x1, y0, y1 = xs.min().item(), xs.max().item(), ys.min().item(), ys.max().item()
+        side = float(max(x1 - x0, y1 - y0) + 1)
+        cx, cy = (x0 + x1 + 1) / 2.0, (y0 + y1 + 1) / 2.0
+        theta[b, 0, 0], theta[b, 0, 2] = side / W, 2.0 * cx / W - 1.0
+        theta[b, 1, 1], theta[b, 1, 2] = side / H, 2.0 * cy / H - 1.0
+    x = torch.cat([image, mask], 1).float()
+    grid = torch.nn.functional.affine_grid(theta, list(x.shape), align_corners=False)
+    y = torch.nn.functional.grid_sample(x, grid, mode='bilinear', padding_mode='zeros',
+                                        align_corners=False).to(image.dtype)
+    return y[:, :image.shape[1]], y[:, image.shape[1]:]
+
+
 class VoxelNetFM(nn.Module):
 
     _NOT_SAVED = ("image_cond_model",)
@@ -35,8 +56,15 @@ class VoxelNetFM(nn.Module):
 
     def __init__(self, fm_model_channels: int, fm_num_blocks: int, fm_num_heads: int,
                  fm_cond_channels: int, fm_use_checkpoint: bool, point_embed_freqs: int,
-                 global_schedule: dict, global_infer_root_end: list, num_levels: int):
+                 global_schedule: dict, global_infer_root_end: list, num_levels: int,
+                 cond_crop_alpha: dict = None):
         super().__init__()
+        assert cond_crop_alpha is None or sorted(cond_crop_alpha) == ['infer', 'train'], \
+            f"cond_crop_alpha must be None or {{train: ..., infer: ...}}, got {cond_crop_alpha}"
+        self.cond_crop_alpha = None if cond_crop_alpha is None else {k: float(v) for k, v in cond_crop_alpha.items()}
+        print(f"[voxelfm] condition image crop: "
+              f"{'off' if self.cond_crop_alpha is None else f'square around the object, alpha > {self.cond_crop_alpha}'}",
+              flush=True)
         self.image_cond_model = ImageEncoder(model_name="facebook/dinov3-vitl16-pretrain-lvd1689m")
         self.sparse_structure_flow_model = HierVoxelFlow(
             model_channels=int(fm_model_channels), cond_channels=int(fm_cond_channels),
@@ -98,6 +126,9 @@ class VoxelNetFM(nn.Module):
     @torch.no_grad()
     def _build_cond(self, images, masks) -> dict:
         images, masks = images[:, 0], masks[:, 0]
+        if self.cond_crop_alpha is not None:
+            thr = self.cond_crop_alpha['train' if self.training else 'infer']
+            images, masks = crop_to_alpha_square(images, masks, thr)
         resolution = images.shape[-1]
         assert images.shape[-1] == images.shape[-2]
         scale = min(1, 1024 / resolution)
